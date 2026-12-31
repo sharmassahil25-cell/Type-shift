@@ -1,0 +1,105 @@
+Shift Tracker App
+Save the code below as a single file called index.html, host it anywhere (for example a free GitHub Pages site), open it in Safari on your iPhone, tap Share, then Add to Home Screen.
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Shift Log">
+<meta name="theme-color" content="#1b1d21">
+<title>Shift Log</title>
+<style>
+:root{--amber:#ffb400;--bg:#1b1d21;--card:#272a30;--green:#2ecc71;--red:#e74c3c}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,Helvetica,Arial,sans-serif;background:var(--bg);color:#fff;padding:env(safe-area-inset-top) 16px 40px}
+.road{height:14px;margin:0 -16px;background:repeating-linear-gradient(90deg,var(--amber) 0 30px,#1b1d21 30px 60px)}
+h1{margin:16px 0 4px;font-size:26px;letter-spacing:1px}
+h1 span{color:var(--amber)}
+.sub{color:#9aa0a6;margin-bottom:16px}
+.card{background:var(--card);border-radius:18px;padding:18px;margin-bottom:16px;border-left:6px solid var(--amber)}
+.big{font-size:52px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.label{color:#9aa0a6;font-size:13px;text-transform:uppercase;letter-spacing:1px;text-align:center}
+.earn{color:var(--green);font-size:40px;font-weight:700;text-align:center}
+.btns{display:flex;gap:12px;margin-top:14px}
+button{flex:1;border:0;border-radius:14px;padding:20px;font-size:22px;font-weight:700;color:#fff}
+#start{background:var(--green)}#stop{background:var(--red)}
+button:disabled{opacity:.3}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 4px;text-align:left;font-size:15px}
+th{color:var(--amber)}
+tr+tr td{border-top:1px solid #3a3e46}
+.tot td{font-weight:700;border-top:2px solid var(--amber)}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.nav button{flex:0;padding:8px 16px;font-size:18px;background:#3a3e46}
+</style>
+</head>
+<body>
+<div class="road"></div>
+<h1>🚛 SHIFT <span>LOG</span></h1>
+<div class="sub" id="status">Off duty</div>
+
+<div class="card">
+<div class="label">Shift time</div>
+<div class="big" id="clock">00:00:00</div>
+<div class="label" style="margin-top:10px">Earned this shift</div>
+<div class="earn" id="earn">$0.00</div>
+<div class="btns"><button id="start">START</button><button id="stop">STOP</button></div>
+</div>
+
+<div class="card">
+<div class="nav"><button id="prev">‹</button><div id="weeklabel"></div><button id="next">›</button></div>
+<table id="sheet"></table>
+</div>
+
+<script>
+const RATE=57; // dollars per hour, change here
+const KEY='shifts', ACT='active';
+const $=id=>document.getElementById(id);
+let shifts=JSON.parse(localStorage.getItem(KEY)||'[]');
+let active=JSON.parse(localStorage.getItem(ACT)||'null');
+let weekOffset=0;
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(shifts));localStorage.setItem(ACT,JSON.stringify(active))};
+const pad=n=>String(n).padStart(2,'0');
+const hms=ms=>{const s=Math.floor(ms/1000);return pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60)};
+const hm=ms=>{const m=Math.round(ms/60000);return Math.floor(m/60)+'h '+pad(m%60)+'m'};
+const money=ms=>'$'+(ms/3600000*RATE).toFixed(2);
+const t=ts=>new Date(ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+function monday(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
+
+$('start').onclick=()=>{if(!active){active={start:Date.now()};save();render()}};
+$('stop').onclick=()=>{if(active){shifts.push({start:active.start,end:Date.now()});active=null;save();render()}};
+$('prev').onclick=()=>{weekOffset--;render()};
+$('next').onclick=()=>{if(weekOffset<0){weekOffset++;render()}};
+
+function render(){
+ $('start').disabled=!!active;$('stop').disabled=!active;
+ $('status').textContent=active?'On duty since '+t(active.start):'Off duty';
+ const mon=monday(Date.now());mon.setDate(mon.getDate()+weekOffset*7);
+ const sun=new Date(mon);sun.setDate(sun.getDate()+6);
+ const f=d=>d.toLocaleDateString([], {day:'numeric',month:'short'});
+ $('weeklabel').textContent=f(mon)+' – '+f(sun);
+ let rows='<tr><th>Day</th><th>Times</th><th>Hours</th><th>Pay</th></tr>',total=0;
+ for(let i=0;i<7;i++){
+  const d0=new Date(mon);d0.setDate(d0.getDate()+i);
+  const d1=new Date(d0);d1.setDate(d1.getDate()+1);
+  const day=shifts.filter(s=>s.start>=d0&&s.start<d1);
+  const ms=day.reduce((a,s)=>a+s.end-s.start,0);total+=ms;
+  const times=day.map(s=>t(s.start)+'–'+t(s.end)).join('<br>')||'—';
+  rows+='<tr><td>'+d0.toLocaleDateString([], {weekday:'short'})+'</td><td>'+times+'</td><td>'+(ms?hm(ms):'—')+'</td><td>'+(ms?money(ms):'')+'</td></tr>';
+ }
+ rows+='<tr class="tot"><td colspan="2">Week total</td><td>'+hm(total)+'</td><td>'+money(total)+'</td></tr>';
+ $('sheet').innerHTML=rows;
+ tick();
+}
+function tick(){
+ const ms=active?Date.now()-active.start:0;
+ $('clock').textContent=hms(ms);
+ $('earn').textContent=money(ms);
+}
+setInterval(tick,1000);
+render();
+</script>
+</body>
+</html>
+Notes: your hourly rate is the RATE line near the top of the script, so you can change it any time. Shifts that run past midnight count toward the day they started. Data is saved on your phone only.
